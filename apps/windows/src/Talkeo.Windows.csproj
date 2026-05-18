@@ -11,6 +11,8 @@
     <UseWinUI>true</UseWinUI>
     <EnableMsixTooling>true</EnableMsixTooling>
     <WindowsAppSdkBootstrapAutoInitialize>false</WindowsAppSdkBootstrapAutoInitialize>
+    <WindowsAppSdkSelfContained>true</WindowsAppSdkSelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
   </PropertyGroup>
 
   <ItemGroup>

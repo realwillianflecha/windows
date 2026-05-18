@@ -16,15 +16,22 @@ public sealed partial class TooltipWindow : Window
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hWnd, int n);
     [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr hWnd, int n, int dw);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    private static readonly IntPtr HWND_TOPMOST   = new(-1);
+    private const uint SWP_SHOWWINDOW = 0x0040;
+    private const uint SWP_HIDEWINDOW = 0x0080;
+    private const uint SWP_NOACTIVATE = 0x0010;
+
+    private bool _initialized;
 
     public TooltipWindow()
     {
         InitializeComponent();
-        ConfigureWindow();
-    }
 
-    private void ConfigureWindow()
-    {
+        // Move offscreen before Activate() shows it — avoids visible flash
+        AppWindow.Move(new global::Windows.Graphics.PointInt32(-32000, -32000));
+
         var presenter = OverlappedPresenter.CreateForToolWindow();
         presenter.SetBorderAndTitleBar(hasTitleBar: false, hasBorder: false);
         AppWindow.SetPresenter(presenter);
@@ -38,10 +45,18 @@ public sealed partial class TooltipWindow : Window
         int pref = DWMWCP_ROUND;
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int));
 
-        AppWindow.Hide();
+        Activated += (s, e) =>
+        {
+            if (_initialized) return;
+            _initialized = true;
+            // Keep window alive but invisible — 1x1 offscreen keeps the WinUI 3 message loop running
+            AppWindow.Move(new global::Windows.Graphics.PointInt32(-32000, -32000));
+        };
     }
 
-    public void Show(string text, System.Drawing.Point cursor)
+    public void Show(string text, System.Drawing.Point cursor) => ShowCore(text, cursor);
+
+    private void ShowCore(string text, System.Drawing.Point cursor)
     {
         PreviewText.Text = text.Length > 140 ? text[..140] + "…" : text;
 
@@ -58,11 +73,15 @@ public sealed partial class TooltipWindow : Window
         if (x < work.X + 4) x = work.X + 4;
         if (y < work.Y + 4) y = work.Y + 4;
 
-        AppWindow.Move(new global::Windows.Graphics.PointInt32(x, y));
-        AppWindow.Show();
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_SHOWWINDOW | SWP_NOACTIVATE);
     }
 
-    public void HideTooltip() => AppWindow.Hide();
+    public void HideTooltip()
+    {
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_HIDEWINDOW | 0x0002 | 0x0001);
+    }
 
     private void BtnClose_Click(object s, RoutedEventArgs e) => HideTooltip();
 
