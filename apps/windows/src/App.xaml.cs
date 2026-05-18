@@ -30,25 +30,16 @@ public partial class App : Application
         _hook.Install();
     }
 
-    private static readonly string LogFile = System.IO.Path.Combine(
-        System.IO.Path.GetTempPath(), "talkeo-debug.txt");
-
-    private void Log(string msg) =>
-        System.IO.File.AppendAllText(LogFile, $"{DateTime.Now:HH:mm:ss.fff} {msg}\n");
-
     private void OnSelectionGesture(System.Drawing.Point cursorPos)
     {
-        Log($"GESTURE detected at {cursorPos.X},{cursorPos.Y}");
         _tooltip!.DispatcherQueue.TryEnqueue(
             Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal,
             async () =>
             {
                 await System.Threading.Tasks.Task.Delay(80);
                 string? text = _reader!.ReadSelectedText();
-                Log($"TEXT read: '{text ?? "(null)"}'");
                 if (string.IsNullOrWhiteSpace(text)) { _tooltip.HideTooltip(); return; }
                 _tooltip.Show(text, cursorPos);
-                Log("TOOLTIP shown");
             });
     }
 

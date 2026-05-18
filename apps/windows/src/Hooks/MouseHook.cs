@@ -4,10 +4,9 @@ using System.Runtime.InteropServices;
 
 internal sealed class MouseHook : IDisposable
 {
-    private const int  WH_MOUSE_LL    = 14;
-    private const int  WM_LBUTTONDOWN = 0x0201;
-    private const int  WM_LBUTTONUP   = 0x0202;
-    private const uint VK_LBUTTON     = 0x01;
+    private const int WH_MOUSE_LL    = 14;
+    private const int WM_LBUTTONDOWN = 0x0201;
+    private const int WM_LBUTTONUP   = 0x0202;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT { public int x, y; }
@@ -25,13 +24,11 @@ internal sealed class MouseHook : IDisposable
     [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(IntPtr hhk);
     [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string? name);
-    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(uint vKey);
     [DllImport("user32.dll")] private static extern uint GetDoubleClickTime();
 
     private IntPtr             _handle;
     private LowLevelMouseProc? _proc;       // must be a field — prevents GC from collecting the delegate
     private System.Drawing.Point _downPoint;
-    private bool               _didDrag;
     private System.Drawing.Point _lastUpPoint;
     private DateTime           _lastUpTime = DateTime.MinValue;
 
@@ -67,23 +64,17 @@ internal sealed class MouseHook : IDisposable
             if (msg == WM_LBUTTONDOWN)
             {
                 _downPoint = pt;
-                _didDrag   = false;
             }
             else if (msg == WM_LBUTTONUP)
             {
-                bool isDrag     = _didDrag && Distance(_downPoint, pt) > 3;
+                bool isDrag     = Distance(_downPoint, pt) > 5;
                 bool isDblClick = (DateTime.UtcNow - _lastUpTime).TotalMilliseconds < GetDoubleClickTime()
                                   && Distance(_lastUpPoint, pt) < 8;
-                _didDrag     = false;
                 _lastUpPoint = pt;
                 _lastUpTime  = DateTime.UtcNow;
 
                 if (isDrag || isDblClick)
                     _onGesture(pt);
-            }
-            else if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0)
-            {
-                _didDrag = true;
             }
         }
         return CallNextHookEx(_handle, nCode, wParam, lParam); // siempre llamar esto
