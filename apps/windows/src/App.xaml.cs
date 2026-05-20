@@ -39,7 +39,7 @@ public partial class App : Application
                 await System.Threading.Tasks.Task.Delay(80);
                 string? text = _reader!.ReadSelectedText();
                 if (string.IsNullOrWhiteSpace(text)) { _tooltip.HideTooltip(); return; }
-                _tooltip.Show(text, cursorPos);
+                _tooltip.ShowCollapsed(text, cursorPos);
             });
     }
 
