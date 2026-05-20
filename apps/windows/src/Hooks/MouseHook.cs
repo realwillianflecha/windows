@@ -32,9 +32,15 @@ internal sealed class MouseHook : IDisposable
     private System.Drawing.Point _lastUpPoint;
     private DateTime           _lastUpTime = DateTime.MinValue;
 
-    private readonly Action<System.Drawing.Point> _onGesture;
+    private readonly Action<System.Drawing.Point>  _onGesture;
+    private readonly Action<System.Drawing.Point>? _onAnyDown;
 
-    public MouseHook(Action<System.Drawing.Point> onGesture) => _onGesture = onGesture;
+    public MouseHook(Action<System.Drawing.Point> onGesture,
+                     Action<System.Drawing.Point>? onAnyDown = null)
+    {
+        _onGesture = onGesture;
+        _onAnyDown = onAnyDown;
+    }
 
     public void Install()
     {
@@ -64,6 +70,7 @@ internal sealed class MouseHook : IDisposable
             if (msg == WM_LBUTTONDOWN)
             {
                 _downPoint = pt;
+                _onAnyDown?.Invoke(pt);
             }
             else if (msg == WM_LBUTTONUP)
             {

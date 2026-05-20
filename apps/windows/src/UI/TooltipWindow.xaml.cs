@@ -13,8 +13,12 @@ public sealed partial class TooltipWindow : Window
     private const int WS_THICKFRAME    = 0x00040000;
     private const int WS_EX_TOOLWINDOW = 0x0080;
     private const int WS_EX_NOACTIVATE = 0x08000000;
+    private const int DWMWA_NCRENDERING_POLICY       = 2;
+    private const int DWMNCRP_DISABLED               = 1;
+    private const int DWMWA_BORDER_COLOR             = 34;
+    private const int DWMWA_COLOR_NONE               = unchecked((int)0xFFFFFFFE);
     private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
-    private const int DWMWCP_ROUND = 2;
+    private const int DWMWCP_ROUND                   = 2;
 
     private const int CollapsedSize = 44;
     private const int ExpandedW    = 260;
@@ -24,6 +28,18 @@ public sealed partial class TooltipWindow : Window
     [DllImport("user32.dll")] static extern int  SetWindowLong(IntPtr hWnd, int n, int dw);
     [DllImport("dwmapi.dll")] static extern int  DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr hwnd, EnumChildProc func, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Auto)] static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+    [DllImport("dwmapi.dll")] static extern int  DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS pMarInset);
+
+    private delegate bool EnumChildProc(IntPtr hWnd, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MARGINS { public int left, right, top, bottom; }
 
     private static readonly IntPtr HWND_TOPMOST = new(-1);
     private const uint SWP_SHOWWINDOW   = 0x0040;
@@ -37,6 +53,16 @@ public sealed partial class TooltipWindow : Window
     private bool                 _initialized;
     private string               _pendingText   = "";
     private System.Drawing.Point _pendingCursor;
+
+    public bool IsVisible { get; private set; }
+
+    public bool ContainsScreenPoint(System.Drawing.Point pt)
+    {
+        if (!IsVisible) return false;
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        if (!GetWindowRect(hwnd, out RECT r)) return false;
+        return pt.X >= r.Left && pt.X < r.Right && pt.Y >= r.Top && pt.Y < r.Bottom;
+    }
 
     public TooltipWindow()
     {
@@ -59,24 +85,16 @@ public sealed partial class TooltipWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(DragRegion);
 
-        SystemBackdrop = new Microsoft.UI.Xaml.Media.DesktopAcrylicBackdrop();
+        // Sin backdrop en el constructor: DesktopAcrylicBackdrop dibuja un rim/highlight
+        // alrededor del borde del material que aparece como borde blanco en fondos oscuros.
+        // Se activa solo al expandir el tooltip donde el efecto glass tiene sentido.
 
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-
-        // ExtendsContentIntoTitleBar restaura WS_CAPTION internamente en AppWindow.
-        // Lo removemos explícitamente para que DWM no renderice shadow de ventana.
-        int style = GetWindowLong(hwnd, GWL_STYLE);
-        SetWindowLong(hwnd, GWL_STYLE, style & ~WS_CAPTION & ~WS_THICKFRAME);
 
         int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
         SetWindowLong(hwnd, GWL_EXSTYLE, ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
 
-        // FRAMECHANGED hace que DWM recalcule el frame con los estilos ya definitivos
-        SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOACTIVATE);
-
-        int pref = DWMWCP_ROUND;
-        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int));
+        ((FrameworkElement)Content).Loaded += OnLoaded;
 
         Activated += (s, e) =>
         {
@@ -84,6 +102,21 @@ public sealed partial class TooltipWindow : Window
             _initialized = true;
             AppWindow.Move(new global::Windows.Graphics.PointInt32(-32000, -32000));
         };
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+
+        int style = GetWindowLong(hwnd, GWL_STYLE);
+        SetWindowLong(hwnd, GWL_STYLE, style & ~WS_CAPTION & ~WS_THICKFRAME);
+
+        SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOACTIVATE);
+
+        // Primera aplicación mientras está offscreen — puede ser pisada al mostrar,
+        // pero ShowCollapsed() la reaplica después de SWP_SHOWWINDOW.
+        ApplyDwmAttributes(hwnd);
     }
 
     public void ShowCollapsed(string text, System.Drawing.Point cursor)
@@ -94,9 +127,59 @@ public sealed partial class TooltipWindow : Window
         CollapsedView.Visibility = Visibility.Visible;
         ExpandedView.Visibility  = Visibility.Collapsed;
 
-        var (x, y) = Clamp(cursor.X + 14, cursor.Y + 14, CollapsedSize, CollapsedSize, cursor);
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        SetWindowPos(hwnd, HWND_TOPMOST, x, y, CollapsedSize, CollapsedSize, SWP_SHOWWINDOW | SWP_NOACTIVATE);
+
+        // Limpiar estilos Win32 cada vez — ExtendsContentIntoTitleBar puede restaurarlos
+        int style = GetWindowLong(hwnd, GWL_STYLE);
+        SetWindowLong(hwnd, GWL_STYLE, style & ~WS_CAPTION & ~WS_THICKFRAME);
+
+        var (x, y) = Clamp(cursor.X + 14, cursor.Y + 14, CollapsedSize, CollapsedSize, cursor);
+        SetWindowPos(hwnd, HWND_TOPMOST, x, y, CollapsedSize, CollapsedSize,
+            SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+
+        IsVisible = true;
+
+        // Primera aplicación — sincrónica, inmediatamente post-show
+        ApplyDwmAttributes(hwnd);
+
+        // Segunda aplicación en el siguiente tick del message pump (High priority):
+        // DWM puede resetear NC rendering durante el procesamiento de SWP_SHOWWINDOW.
+        // Esta segunda pasada garantiza que el estado final sea el correcto.
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High,
+            () => ApplyDwmAttributes(hwnd));
+    }
+
+    private void ApplyDwmAttributes(IntPtr hwnd)
+    {
+        int ncPolicy    = DWMNCRP_DISABLED;
+        int borderColor = DWMWA_COLOR_NONE;
+        int cornerPref  = DWMWCP_ROUND;
+
+        // Aplicar al HWND principal
+        DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY,       ref ncPolicy,    sizeof(int));
+        DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR,             ref borderColor, sizeof(int));
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref,  sizeof(int));
+
+        // Resetear la extensión DWM de frame que ExtendsContentIntoTitleBar setea
+        // internamente — puede ser la causa del borde visible en ventanas sin título.
+        var zeroMargins = new MARGINS();
+        DwmExtendFrameIntoClientArea(hwnd, ref zeroMargins);
+
+        // WinUI 3 crea un child HWND interno (XAML Island) que tiene sus propios
+        // estilos y NC rendering independientes del HWND padre. Aplicar a todos.
+        EnumChildWindows(hwnd, (childHwnd, _) =>
+        {
+            // Limpiar estilos de borde del child
+            int childStyle = GetWindowLong(childHwnd, GWL_STYLE);
+            if ((childStyle & WS_CAPTION) != 0 || (childStyle & WS_THICKFRAME) != 0)
+                SetWindowLong(childHwnd, GWL_STYLE, childStyle & ~WS_CAPTION & ~WS_THICKFRAME);
+
+            // Aplicar DWM al child también
+            DwmSetWindowAttribute(childHwnd, DWMWA_NCRENDERING_POLICY,       ref ncPolicy,    sizeof(int));
+            DwmSetWindowAttribute(childHwnd, DWMWA_BORDER_COLOR,             ref borderColor, sizeof(int));
+            DwmSetWindowAttribute(childHwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref,  sizeof(int));
+            return true; // continuar enumeración
+        }, IntPtr.Zero);
     }
 
     private static readonly Microsoft.UI.Xaml.Media.SolidColorBrush _transparent =
@@ -119,6 +202,10 @@ public sealed partial class TooltipWindow : Window
     {
         PreviewText.Text = _pendingText.Length > 140 ? _pendingText[..140] + "…" : _pendingText;
 
+        // Activar acrylic solo en la vista expandida — el rim del backdrop
+        // no se ve en un panel grande con contenido, pero sí arruina el botón pequeño.
+        SystemBackdrop = new Microsoft.UI.Xaml.Media.DesktopAcrylicBackdrop();
+
         CollapsedView.Visibility = Visibility.Collapsed;
         ExpandedView.Visibility  = Visibility.Visible;
 
@@ -129,6 +216,9 @@ public sealed partial class TooltipWindow : Window
 
     public void HideTooltip()
     {
+        IsVisible = false;
+        SystemBackdrop = null;
+
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER);
 

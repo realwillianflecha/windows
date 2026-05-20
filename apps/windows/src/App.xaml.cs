@@ -26,7 +26,7 @@ public partial class App : Application
         _tooltip = new TooltipWindow();
         _tooltip.Activate();
 
-        _hook = new MouseHook(onGesture: OnSelectionGesture);
+        _hook = new MouseHook(onGesture: OnSelectionGesture, onAnyDown: OnAnyMouseDown);
         _hook.Install();
     }
 
@@ -41,6 +41,16 @@ public partial class App : Application
                 if (string.IsNullOrWhiteSpace(text)) { _tooltip.HideTooltip(); return; }
                 _tooltip.ShowCollapsed(text, cursorPos);
             });
+    }
+
+    private void OnAnyMouseDown(System.Drawing.Point pt)
+    {
+        if (_tooltip == null || !_tooltip.IsVisible) return;
+
+        // Si el click cayó dentro del area del tooltip/button, no hacer nada —
+        // el propio XAML maneja el input. Si cayó fuera, cerrar.
+        if (!_tooltip.ContainsScreenPoint(pt))
+            _tooltip.DispatcherQueue.TryEnqueue(() => _tooltip.HideTooltip());
     }
 
     private void QuitApp()

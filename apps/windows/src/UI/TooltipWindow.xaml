@@ -12,8 +12,6 @@
         <Grid x:Name="CollapsedView" Visibility="Visible">
             <Border x:Name="TriggerArea"
                     CornerRadius="8"
-                    BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
-                    BorderThickness="1"
                     Background="Transparent"
                     Tapped="TriggerArea_Tapped"
                     PointerEntered="TriggerArea_PointerEntered"
