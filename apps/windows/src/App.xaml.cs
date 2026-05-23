@@ -11,7 +11,7 @@ public partial class App : Application
     private TrayIcon?        _tray;
     private MouseHook?       _hook;
     private SelectionReader? _reader;
-    private TooltipForm?     _tooltip;
+    private TooltipPopup?    _tooltip;
 
     private Microsoft.UI.Dispatching.DispatcherQueue? _queue;
 
@@ -30,7 +30,7 @@ public partial class App : Application
         _queue   = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         _reader  = new SelectionReader();
         _tray    = new TrayIcon(onQuit: QuitApp);
-        _tooltip = new TooltipForm();
+        _tooltip = new TooltipPopup();
 
         _hook = new MouseHook(onGesture: OnSelectionGesture, onAnyDown: OnAnyMouseDown);
         _hook.Install();
