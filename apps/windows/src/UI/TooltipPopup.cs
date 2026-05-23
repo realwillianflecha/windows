@@ -6,7 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Shapes;
+using System.Windows.Shapes;  // Ellipse, Rectangle (separator)
 
 public sealed class TooltipPopup : System.Windows.Window, IDisposable
 {
@@ -20,7 +20,7 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
     // ── Layout ─────────────────────────────────────────────────────────────
     private const double CSz    = 44;
     private const double W      = 360;
-    private const double PadY   = 8;
+    private const double PadY   = 5;
     private const double RowH   = 58;
     private const double IconSz = 28;
     private const double IconX0 = 14;
@@ -43,6 +43,9 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
         ("Improve copy",      "Polish the selected text"),
         ("Open TalkeoSelect", "Settings & history"),
     };
+
+    // Segoe MDL2 Assets glyphs — native Windows icon font, available Win10+
+    private static readonly string[] Glyphs = { "", "", "" };
 
     // ── State ──────────────────────────────────────────────────────────────
     private BitmapImage?          _logo;
@@ -249,7 +252,7 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
             var sep = new Rectangle
             {
                 Fill   = new SolidColorBrush(SepColor),
-                Margin = new Thickness(IconX0, 0, IconX0, 0),
+                Margin = new Thickness(5, 0, 5, 0),
             };
             Grid.SetRow(sep, 0);
             container.Children.Add(sep);
@@ -259,11 +262,11 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
             container.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         }
 
-        // Hover rect: inset on sides, rounded — does NOT span full width
+        // Hover rect: inset on sides only — top/bottom margin=0 so it meets separators flush
         var hover = new Border
         {
             CornerRadius = new CornerRadius(10),
-            Margin       = new Thickness(6, 2, 6, 2),
+            Margin       = new Thickness(5, 0, 5, 0),
             Background   = Brushes.Transparent,
         };
         Grid.SetRow(hover, idx > 0 ? 1 : 0);
@@ -289,12 +292,20 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
         {
             var e = new Ellipse { Width = IconSz, Height = IconSz };
             RenderOptions.SetBitmapScalingMode(e, BitmapScalingMode.HighQuality);
-            e.Fill   = new ImageBrush(_logo) { Stretch = Stretch.UniformToFill };
+            e.Fill        = new ImageBrush(_logo) { Stretch = Stretch.UniformToFill };
             iconBox.Child = e;
         }
         else
         {
-            iconBox.Child = BuildIconCanvas(idx);
+            iconBox.Child = new TextBlock
+            {
+                Text                = Glyphs[idx],
+                FontFamily          = new FontFamily("Segoe MDL2 Assets"),
+                FontSize            = 20,
+                Foreground          = new SolidColorBrush(IconClr),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment   = VerticalAlignment.Center,
+            };
         }
 
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -302,7 +313,7 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
         {
             Text       = title,
             FontFamily = new FontFamily("Segoe UI"),
-            FontSize   = 13.5,
+            FontSize   = 14.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = new SolidColorBrush(FgPrimary),
         });
@@ -310,7 +321,7 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
         {
             Text       = sub,
             FontFamily = new FontFamily("Segoe UI"),
-            FontSize   = 11.5,
+            FontSize   = 12.5,
             Foreground = new SolidColorBrush(FgSub),
         });
 
@@ -330,82 +341,4 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
         return container;
     }
 
-    // ── Icons ──────────────────────────────────────────────────────────────
-
-    private static Canvas BuildIconCanvas(int idx)
-    {
-        var c      = new Canvas { Width = IconSz, Height = IconSz };
-        var stroke = new SolidColorBrush(IconClr);
-        switch (idx)
-        {
-            case 0: BuildCaptureIcon(c, stroke);  break;
-            case 1: BuildLanguageIcon(c, stroke); break;
-            case 2: BuildImproveIcon(c, stroke);  break;
-            default: BuildLogoIcon(c);            break;
-        }
-        return c;
-    }
-
-    private static Line L(double x1, double y1, double x2, double y2, Brush s, double t) =>
-        new() { X1=x1, Y1=y1, X2=x2, Y2=y2, Stroke=s, StrokeThickness=t,
-                StrokeStartLineCap=PenLineCap.Round, StrokeEndLineCap=PenLineCap.Round };
-
-    private static void BuildCaptureIcon(Canvas c, Brush s)
-    {
-        double m = 5, cs = 4;
-        var rect = new Rectangle { Width = 18, Height = 18, Stroke = s, StrokeThickness = 1.5 };
-        Canvas.SetLeft(rect, m); Canvas.SetTop(rect, m);
-        c.Children.Add(rect);
-
-        var ell = new Ellipse { Width = 7, Height = 7, Stroke = s, StrokeThickness = 1.5 };
-        Canvas.SetLeft(ell, 10.5); Canvas.SetTop(ell, 10.5);
-        c.Children.Add(ell);
-
-        double o = m;
-        c.Children.Add(L(o, o+cs, o, o, s, 1.5));       // TL vertical
-        c.Children.Add(L(o, o, o+cs, o, s, 1.5));        // TL horizontal
-        c.Children.Add(L(28-o-cs, o, 28-o, o, s, 1.5));  // TR horizontal
-        c.Children.Add(L(28-o, o, 28-o, o+cs, s, 1.5));  // TR vertical
-        c.Children.Add(L(28-o, 28-o-cs, 28-o, 28-o, s, 1.5)); // BR vertical
-        c.Children.Add(L(28-o, 28-o, 28-o-cs, 28-o, s, 1.5)); // BR horizontal
-        c.Children.Add(L(o+cs, 28-o, o, 28-o, s, 1.5));  // BL horizontal
-        c.Children.Add(L(o, 28-o, o, 28-o-cs, s, 1.5));  // BL vertical
-    }
-
-    private static void BuildLanguageIcon(Canvas c, Brush s)
-    {
-        double x1 = 5, x2 = 23, y1 = 9, y2 = 19;
-        c.Children.Add(L(x1,   y1, x2-1, y1,   s, 1.8));
-        c.Children.Add(L(x2-6, y1-4, x2-1, y1, s, 1.8));
-        c.Children.Add(L(x2-6, y1+4, x2-1, y1, s, 1.8));
-        c.Children.Add(L(x1+1, y2, x2,   y2,   s, 1.8));
-        c.Children.Add(L(x1+6, y2-4, x1+1, y2, s, 1.8));
-        c.Children.Add(L(x1+6, y2+4, x1+1, y2, s, 1.8));
-    }
-
-    private static void BuildImproveIcon(Canvas c, Brush s)
-    {
-        c.Children.Add(L(8, 20, 20, 8, s, 1.6));
-        void Star(double sx, double sy, double sz)
-        {
-            c.Children.Add(L(sx-sz, sy, sx+sz, sy, s, 1.6));
-            c.Children.Add(L(sx, sy-sz, sx, sy+sz, s, 1.6));
-        }
-        Star(7, 8, 2.5);
-        Star(21, 14, 2);
-        Star(16, 20, 2);
-    }
-
-    private static void BuildLogoIcon(Canvas c)
-    {
-        var e = new Ellipse
-        {
-            Width           = 20,
-            Height          = 20,
-            Stroke          = new SolidColorBrush(Color.FromRgb(100, 160, 230)),
-            StrokeThickness = 1.8,
-        };
-        Canvas.SetLeft(e, 4); Canvas.SetTop(e, 4);
-        c.Children.Add(e);
-    }
 }
