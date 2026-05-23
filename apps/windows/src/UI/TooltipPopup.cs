@@ -72,11 +72,7 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
         double lx = pt.X * _sx - _cacheLeft;
         double ly = pt.Y * _sy - _cacheTop;
         if (!_expandedVol)
-        {
-            // Window is CSz*_sx logical wide; radius in logical coords
-            double r = CSz * _sx / 2;
-            return (lx - r) * (lx - r) + (ly - r) * (ly - r) <= r * r;
-        }
+            return lx >= 0 && lx < CSz * _sx && ly >= 0 && ly < CSz * _sy;
         return lx >= 0 && lx < W * _sx && ly >= 0 && ly < H * _sy;
     }
 
@@ -188,21 +184,25 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
 
     private void BuildCollapsed()
     {
-        var container = new Grid { Cursor = Cursors.Hand };
-
-        var bg = new Ellipse { Width = CSz, Height = CSz, Fill = new SolidColorBrush(BgColor) };
-        container.Children.Add(bg);
+        var bg = new Border
+        {
+            CornerRadius = new CornerRadius(10),
+            Background   = new SolidColorBrush(BgColor),
+            Width        = CSz,
+            Height       = CSz,
+            Cursor       = Cursors.Hand,
+        };
 
         if (_logo != null)
         {
-            var e = new Ellipse { Width = CSz - 6, Height = CSz - 6, Margin = new Thickness(3) };
+            var e = new Ellipse { Width = CSz - 10, Height = CSz - 10 };
             RenderOptions.SetBitmapScalingMode(e, BitmapScalingMode.HighQuality);
-            e.Fill = new ImageBrush(_logo) { Stretch = Stretch.UniformToFill };
-            container.Children.Add(e);
+            e.Fill     = new ImageBrush(_logo) { Stretch = Stretch.UniformToFill };
+            bg.Child   = e;
         }
         else
         {
-            container.Children.Add(new TextBlock
+            bg.Child = new TextBlock
             {
                 Text                = "T",
                 FontSize            = 14,
@@ -210,14 +210,14 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
                 Foreground          = new SolidColorBrush(FgPrimary),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment   = VerticalAlignment.Center,
-            });
+            };
         }
 
-        container.MouseEnter          += (_, _) => bg.Fill = new SolidColorBrush(RowHover);
-        container.MouseLeave          += (_, _) => bg.Fill = new SolidColorBrush(BgColor);
-        container.MouseLeftButtonDown += (_, _) => Expand();
+        bg.MouseEnter          += (_, _) => bg.Background = new SolidColorBrush(RowHover);
+        bg.MouseLeave          += (_, _) => bg.Background = new SolidColorBrush(BgColor);
+        bg.MouseLeftButtonDown += (_, _) => Expand();
 
-        _root.Children.Add(container);
+        _root.Children.Add(bg);
     }
 
     // ── Expanded ───────────────────────────────────────────────────────────
