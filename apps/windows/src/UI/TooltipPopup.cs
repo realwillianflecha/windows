@@ -19,7 +19,7 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
 
     // ── Layout ─────────────────────────────────────────────────────────────
     private const double CSz    = 44;
-    private const double W      = 360;
+    private const double W      = 300;
     private const double PadY   = 5;
     private const double RowH   = 58;
     private const double IconSz = 28;
