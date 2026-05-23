@@ -93,10 +93,15 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
     public void HideTooltip()
     {
         _isVisible = false;
-        BeginAnimation(OpacityProperty, null);
-        Opacity = 1;
-        Hide();
-        _expanded = false; _expandedVol = false;
+        var fadeOut = new DoubleAnimation(Opacity, 0, TimeSpan.FromMilliseconds(150));
+        fadeOut.Completed += (_, _) =>
+        {
+            BeginAnimation(OpacityProperty, null);
+            Opacity = 1;
+            Hide();
+            _expanded = false; _expandedVol = false;
+        };
+        BeginAnimation(OpacityProperty, fadeOut);
     }
 
     public void Dispose() => Close();
