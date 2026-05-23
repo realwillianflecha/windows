@@ -10,70 +10,93 @@ public sealed class TooltipForm : Form
     private const int WS_EX_TOOLWINDOW = 0x0080;
     private const int WS_EX_NOACTIVATE = 0x08000000;
 
-    private const int CollapsedSize = 44;
-    private const int ExpandedW    = 260;
-    private const int ExpandedH    = 200;
-    private const int Radius       = 10;
+    // Collapsed trigger button
+    private const int CSz = 44;
 
-    private static readonly Color BgColor     = Color.FromArgb(40, 40, 42);
-    private static readonly Color HoverColor  = Color.FromArgb(62, 62, 65);
-    private static readonly Color SepColor    = Color.FromArgb(72, 72, 75);
-    private static readonly Color FgColor     = Color.FromArgb(230, 230, 230);
-    private static readonly Color SubColor    = Color.FromArgb(140, 140, 145);
+    // Expanded panel
+    private const int W      = 280;
+    private const int PadY   = 8;
+    private const int RowH   = 62;
+    private const int IconSz = 28;
+    private const int IconX0 = 12;
+    private const int TextX0 = IconX0 + IconSz + 11;
+    private const int Radius = 10;
+    private static readonly int H = PadY * 2 + RowH * 4;
 
-    private static readonly (string Label, string Icon)[] Actions =
+    // TransparencyKey — unique near-black used as "window background = transparent".
+    // Must not appear anywhere in actual painted content.
+    private static readonly Color KeyColor = Color.FromArgb(1, 1, 1);
+
+    // Apple dark-mode palette
+    private static readonly Color BgColor   = Color.FromArgb(28,  28,  30);
+    private static readonly Color RowHover  = Color.FromArgb(48,  48,  52);
+    private static readonly Color IconBg    = Color.FromArgb(58,  58,  62);
+    private static readonly Color FgPrimary = Color.FromArgb(242, 242, 247);
+    private static readonly Color FgSub     = Color.FromArgb(142, 142, 147);
+    private static readonly Color SepColor  = Color.FromArgb(50,  50,  54);
+    private static readonly Color IconClr   = Color.FromArgb(210, 210, 215);
+
+    // Menu rows: (title, subtitle, icon-painter)
+    private static readonly (string Title, string Sub, Action<Graphics, Rectangle> Icon)[] Menu =
     {
-        ("Translate",  "🌐"),
-        ("Improve",    "✨"),
-        ("Define",     "📖"),
-        ("Pronounce",  "🔊"),
+        ("Capture text",      "OCR on a screen region",   DrawIconCapture),
+        ("Switch language",   "Auto ES ⇄ EN",             DrawIconLanguage),
+        ("Improve copy",      "Polish the selected text",  DrawIconImprove),
+        ("Open TalkeoSelect", "Settings & history",        DrawIconLogo),
     };
 
+    private Image? _logo;
     private bool   _expanded;
     private string _text    = "";
     private Point  _cursor;
-    private int    _hovered = -1; // -1=none, 0=close/tap, 1..4=action
+    private int    _hovered = -1;
 
     public bool IsTooltipVisible => Visible;
 
     public bool ContainsScreenPoint(Point pt)
-        => Visible && new Rectangle(Left, Top, Width, Height).Contains(pt);
+    {
+        if (!Visible) return false;
+        int lx = pt.X - Left, ly = pt.Y - Top;
+        if (!_expanded)
+        {
+            // Circle hit-test for the collapsed button
+            float cx = CSz / 2f, cy = CSz / 2f, r = CSz / 2f;
+            return (lx - cx) * (lx - cx) + (ly - cy) * (ly - cy) <= r * r;
+        }
+        return lx >= 0 && lx < W && ly >= 0 && ly < H;
+    }
 
     protected override bool ShowWithoutActivation => true;
 
     protected override CreateParams CreateParams
     {
-        get
-        {
-            var cp = base.CreateParams;
-            cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-            return cp;
-        }
+        get { var cp = base.CreateParams; cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE; return cp; }
     }
 
     public TooltipForm()
     {
-        FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar   = false;
-        TopMost         = true;
-        BackColor       = BgColor;
-        DoubleBuffered  = true;
-        Size            = new Size(CollapsedSize, CollapsedSize);
-        Location        = new Point(-32000, -32000);
+        FormBorderStyle  = FormBorderStyle.None;
+        ShowInTaskbar    = false;
+        TopMost          = true;
+        BackColor        = KeyColor;      // transparent window background
+        TransparencyKey  = KeyColor;      // OS makes KeyColor pixels see-through
+        DoubleBuffered   = true;
+        AutoScaleMode    = AutoScaleMode.None;
+        Size             = new Size(CSz, CSz);
+        Location         = new Point(-32000, -32000);
+
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "icon.png");
+        if (File.Exists(iconPath))
+            _logo = Image.FromFile(iconPath);
     }
 
     // ── Public API ────────────────────────────────────────────────────────
 
     public void ShowCollapsed(string text, Point cursor)
     {
-        _text     = text;
-        _cursor   = cursor;
-        _expanded = false;
-        _hovered  = -1;
-
-        ApplySize(CollapsedSize, CollapsedSize);
-
-        var (x, y) = Clamp(cursor.X + 14, cursor.Y + 14, CollapsedSize, CollapsedSize, cursor);
+        _text = text; _cursor = cursor; _expanded = false; _hovered = -1;
+        Size = new Size(CSz, CSz);
+        var (x, y) = Clamp(cursor.X + 14, cursor.Y + 14, CSz, CSz, cursor);
         Location = new Point(x, y);
         if (!Visible) Show();
         Invalidate();
@@ -81,45 +104,27 @@ public sealed class TooltipForm : Form
 
     public void HideTooltip()
     {
-        Hide();
-        _expanded = false;
-        _hovered  = -1;
+        Hide(); _expanded = false; _hovered = -1;
     }
 
     // ── Internal ──────────────────────────────────────────────────────────
 
     private void Expand()
     {
-        _expanded = true;
-        _hovered  = -1;
-
-        ApplySize(ExpandedW, ExpandedH);
-
-        var (x, y) = Clamp(_cursor.X + 14, _cursor.Y + 14, ExpandedW, ExpandedH, _cursor);
+        _expanded = true; _hovered = -1;
+        Size = new Size(W, H);
+        var (x, y) = Clamp(_cursor.X + 14, _cursor.Y + 14, W, H, _cursor);
         Location = new Point(x, y);
         Invalidate();
     }
 
-    private void ApplySize(int w, int h)
+    private static (int x, int y) Clamp(int x, int y, int w, int h, Point c)
     {
-        Size = new Size(w, h);
-        var path = new GraphicsPath();
-        int d = Radius * 2;
-        path.AddArc(0, 0, d, d, 180, 90);
-        path.AddArc(w - d, 0, d, d, 270, 90);
-        path.AddArc(w - d, h - d, d, d, 0, 90);
-        path.AddArc(0, h - d, d, d, 90, 90);
-        path.CloseFigure();
-        Region = new Region(path);
-    }
-
-    private static (int x, int y) Clamp(int x, int y, int w, int h, Point cursor)
-    {
-        var area = Screen.FromPoint(cursor).WorkingArea;
-        if (x + w > area.Right)  x = cursor.X - w - 14;
-        if (y + h > area.Bottom) y = cursor.Y - h - 14;
-        if (x < area.Left) x = area.Left + 4;
-        if (y < area.Top)  y = area.Top  + 4;
+        var a = Screen.FromPoint(c).WorkingArea;
+        if (x + w > a.Right)  x = c.X - w - 14;
+        if (y + h > a.Bottom) y = c.Y - h - 14;
+        if (x < a.Left) x = a.Left + 4;
+        if (y < a.Top)  y = a.Top  + 4;
         return (x, y);
     }
 
@@ -128,8 +133,13 @@ public sealed class TooltipForm : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.SmoothingMode     = SmoothingMode.AntiAlias;
-        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        g.SmoothingMode      = SmoothingMode.AntiAlias;
+        g.InterpolationMode  = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode    = PixelOffsetMode.HighQuality;
+        g.TextRenderingHint  = TextRenderingHint.ClearTypeGridFit;
+
+        // Fill window with key color first so any undrawn pixel is transparent
+        g.Clear(KeyColor);
 
         if (_expanded) PaintExpanded(g);
         else           PaintCollapsed(g);
@@ -137,72 +147,144 @@ public sealed class TooltipForm : Form
 
     private void PaintCollapsed(Graphics g)
     {
-        if (_hovered == 0)
-        {
-            using var hb = new SolidBrush(HoverColor);
-            g.FillRectangle(hb, 0, 0, CollapsedSize, CollapsedSize);
-        }
+        // Anti-aliased circle background painted by GDI+ — smooth edges, no Region jagging
+        using var bg = new SolidBrush(_hovered == 0 ? RowHover : BgColor);
+        g.FillEllipse(bg, 1, 1, CSz - 2, CSz - 2);
 
-        using var font  = new Font("Segoe UI", 14f, FontStyle.Bold, GraphicsUnit.Point);
-        using var brush = new SolidBrush(FgColor);
-        var fmt = new StringFormat
-            { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        g.DrawString("T", font, brush,
-            new RectangleF(0, 0, CollapsedSize, CollapsedSize), fmt);
+        if (_logo != null)
+            DrawCircular(g, _logo, 3, 3, CSz - 6);
+        else
+        {
+            using var f   = new Font("Segoe UI", 14f, FontStyle.Bold, GraphicsUnit.Point);
+            using var b   = new SolidBrush(FgPrimary);
+            var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            g.DrawString("T", f, b, new RectangleF(0, 0, CSz, CSz), fmt);
+        }
     }
 
     private void PaintExpanded(Graphics g)
     {
-        const int padX    = 10;
-        const int preH    = 42;
-        const int sepY    = preH + 2;
-        const int firstY  = sepY + 6;
-        const int btnH    = 36;
+        // Anti-aliased rounded-rect background
+        using (var bg = new SolidBrush(BgColor))
+        using (var bp = Rounded(new Rectangle(0, 0, W, H), Radius))
+            g.FillPath(bg, bp);
 
-        // Preview text
-        string preview = _text.Length > 90 ? _text[..90] + "…" : _text;
-        using var smallFont   = new Font("Segoe UI", 9f, GraphicsUnit.Point);
-        using var subBrush    = new SolidBrush(SubColor);
-        g.DrawString(preview, smallFont, subBrush,
-            new RectangleF(padX, 7, ExpandedW - padX * 2 - 18, preH - 7));
-
-        // Close button
-        var closeRect = new Rectangle(ExpandedW - 20, 6, 14, 14);
-        if (_hovered == 0)
-        {
-            using var hb = new SolidBrush(HoverColor);
-            g.FillEllipse(hb, closeRect);
-        }
-        using var closeFont  = new Font("Segoe UI", 7f, GraphicsUnit.Point);
-        using var closeBrush = new SolidBrush(SubColor);
-        var cFmt = new StringFormat
-            { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        g.DrawString("✕", closeFont, closeBrush, closeRect, cFmt);
-
-        // Separator
+        using var fTitle = new Font("Segoe UI", 12f,   FontStyle.Bold,    GraphicsUnit.Point);
+        using var fSub   = new Font("Segoe UI", 10.5f, FontStyle.Regular,  GraphicsUnit.Point);
+        using var bTitle = new SolidBrush(FgPrimary);
+        using var bSub   = new SolidBrush(FgSub);
         using var sepPen = new Pen(SepColor, 1f);
-        g.DrawLine(sepPen, padX, sepY, ExpandedW - padX, sepY);
 
-        // Action buttons
-        using var actionFont  = new Font("Segoe UI", 10.5f, GraphicsUnit.Point);
-        using var actionBrush = new SolidBrush(FgColor);
-
-        for (int i = 0; i < Actions.Length; i++)
+        for (int i = 0; i < Menu.Length; i++)
         {
-            int y = firstY + i * btnH;
+            int ry = PadY + i * RowH;
+            var (title, sub, drawIcon) = Menu[i];
+
+            // Separator above every row except the first
+            if (i > 0)
+                g.DrawLine(sepPen, IconX0, ry, W - IconX0, ry);
+
             if (_hovered == i + 1)
             {
-                using var hb = new SolidBrush(HoverColor);
-                using var rp = RoundedRect(new Rectangle(6, y, ExpandedW - 12, btnH - 2), 6);
-                g.FillPath(hb, rp);
+                using var hb = new SolidBrush(RowHover);
+                using var hp = Rounded(new Rectangle(6, ry + 1, W - 12, RowH - 2), 8);
+                g.FillPath(hb, hp);
             }
-            g.DrawString($"{Actions[i].Icon}  {Actions[i].Label}",
-                actionFont, actionBrush,
-                new PointF(14, y + (btnH - 18) / 2f));
+
+            int ix = IconX0, iy = ry + (RowH - IconSz) / 2;
+            using (var ib = new SolidBrush(IconBg))
+            using (var ip = Rounded(new Rectangle(ix, iy, IconSz, IconSz), 7))
+                g.FillPath(ib, ip);
+
+            if (i == Menu.Length - 1 && _logo != null)
+                DrawCircular(g, _logo, ix, iy, IconSz);
+            else
+                drawIcon(g, new Rectangle(ix, iy, IconSz, IconSz));
+
+            // PointF instead of RectangleF — avoids height-based clipping of ascenders/descenders
+            int titleH = (int)g.MeasureString("Ag", fTitle).Height;
+            int subH   = (int)g.MeasureString("Ag", fSub).Height;
+            int totalH = titleH + subH;
+            float ty   = ry + (RowH - totalH) / 2f;
+            g.DrawString(title, fTitle, bTitle, new PointF(TextX0, ty));
+            g.DrawString(sub,   fSub,   bSub,   new PointF(TextX0, ty + titleH));
         }
     }
 
-    private static GraphicsPath RoundedRect(Rectangle r, int radius)
+    // ── Icon painters ─────────────────────────────────────────────────────
+
+    private static void DrawIconCapture(Graphics g, Rectangle r)
+    {
+        using var pen = new Pen(IconClr, 1.5f);
+        int m = 5;
+        g.DrawRectangle(pen, r.X + m, r.Y + m, r.Width - m * 2, r.Height - m * 2);
+        int cc = 7, cx = r.X + r.Width / 2 - cc / 2, cy = r.Y + r.Height / 2 - cc / 2;
+        g.DrawEllipse(pen, cx, cy, cc, cc);
+        int cs = 4, o = m;
+        g.DrawLine(pen, r.X + o, r.Y + o + cs, r.X + o, r.Y + o);
+        g.DrawLine(pen, r.X + o, r.Y + o, r.X + o + cs, r.Y + o);
+        g.DrawLine(pen, r.Right - o - cs, r.Y + o, r.Right - o, r.Y + o);
+        g.DrawLine(pen, r.Right - o, r.Y + o, r.Right - o, r.Y + o + cs);
+        g.DrawLine(pen, r.Right - o, r.Bottom - o - cs, r.Right - o, r.Bottom - o);
+        g.DrawLine(pen, r.Right - o, r.Bottom - o, r.Right - o - cs, r.Bottom - o);
+        g.DrawLine(pen, r.X + o + cs, r.Bottom - o, r.X + o, r.Bottom - o);
+        g.DrawLine(pen, r.X + o, r.Bottom - o, r.X + o, r.Bottom - o - cs);
+    }
+
+    private static void DrawIconLanguage(Graphics g, Rectangle r)
+    {
+        using var pen = new Pen(IconClr, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        int x1 = r.X + 5, x2 = r.Right - 5;
+        int y1 = r.Y + r.Height / 2 - 5;
+        int y2 = r.Y + r.Height / 2 + 5;
+        g.DrawLine(pen, x1, y1, x2 - 1, y1);
+        g.DrawLine(pen, x2 - 6, y1 - 4, x2 - 1, y1);
+        g.DrawLine(pen, x2 - 6, y1 + 4, x2 - 1, y1);
+        g.DrawLine(pen, x1 + 1, y2, x2, y2);
+        g.DrawLine(pen, x1 + 6, y2 - 4, x1 + 1, y2);
+        g.DrawLine(pen, x1 + 6, y2 + 4, x1 + 1, y2);
+    }
+
+    private static void DrawIconImprove(Graphics g, Rectangle r)
+    {
+        using var pen = new Pen(IconClr, 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawLine(pen, r.X + 8, r.Bottom - 8, r.Right - 8, r.Y + 8);
+        void Star(float sx, float sy, float sz)
+        {
+            g.DrawLine(pen, sx - sz, sy, sx + sz, sy);
+            g.DrawLine(pen, sx, sy - sz, sx, sy + sz);
+        }
+        Star(r.X + 7,     r.Y + 8,      2.5f);
+        Star(r.Right - 7, r.Y + 14,     2f);
+        Star(r.X + 16,    r.Bottom - 8, 2f);
+    }
+
+    private static void DrawIconLogo(Graphics g, Rectangle r)
+    {
+        using var pen = new Pen(Color.FromArgb(100, 160, 230), 1.8f);
+        g.DrawEllipse(pen, r.X + 4, r.Y + 4, r.Width - 8, r.Height - 8);
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────
+
+    private static void DrawCircular(Graphics g, Image img, int x, int y, int size)
+    {
+        // Render image at target size into an offscreen bitmap first,
+        // then fill an anti-aliased ellipse using TextureBrush.
+        // This gives smooth circular edges — SetClip() clips pixel-exact (jagged).
+        using var bmp = new Bitmap(size, size);
+        using (var bg = Graphics.FromImage(bmp))
+        {
+            bg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            bg.PixelOffsetMode   = PixelOffsetMode.HighQuality;
+            bg.DrawImage(img, 0, 0, size, size);
+        }
+        using var tb = new TextureBrush(bmp);
+        tb.TranslateTransform(x, y);
+        g.FillEllipse(tb, x, y, size, size);
+    }
+
+    private static GraphicsPath Rounded(Rectangle r, int radius)
     {
         int d = radius * 2;
         var p = new GraphicsPath();
@@ -233,16 +315,11 @@ public sealed class TooltipForm : Form
     {
         base.OnMouseClick(e);
         if (e.Button != MouseButtons.Left) return;
-
-        int h = HitTest(e.Location);
-
         if (!_expanded) { Expand(); return; }
-
-        if (h == 0) { HideTooltip(); return; }
-
+        int h = HitTest(e.Location);
         if (h >= 1)
         {
-            System.Diagnostics.Debug.WriteLine($"[Talkeo] {Actions[h - 1].Label}");
+            System.Diagnostics.Debug.WriteLine($"[Talkeo] {Menu[h - 1].Title}");
             HideTooltip();
         }
     }
@@ -250,18 +327,10 @@ public sealed class TooltipForm : Form
     private int HitTest(Point pt)
     {
         if (!_expanded) return 0;
-
-        const int preH   = 42;
-        const int sepY   = preH + 2;
-        const int firstY = sepY + 6;
-        const int btnH   = 36;
-
-        if (new Rectangle(ExpandedW - 20, 6, 14, 14).Contains(pt)) return 0;
-
-        for (int i = 0; i < Actions.Length; i++)
+        for (int i = 0; i < Menu.Length; i++)
         {
-            int y = firstY + i * btnH;
-            if (new Rectangle(6, y, ExpandedW - 12, btnH - 2).Contains(pt))
+            int ry = PadY + i * RowH;
+            if (new Rectangle(6, ry + 2, W - 12, RowH - 4).Contains(pt))
                 return i + 1;
         }
         return -1;
