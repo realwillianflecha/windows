@@ -19,21 +19,20 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
 
     // ── Layout ─────────────────────────────────────────────────────────────
     private const double CSz    = 44;
-    private const double W      = 280;
+    private const double W      = 360;
     private const double PadY   = 8;
-    private const double RowH   = 62;
+    private const double RowH   = 58;
     private const double IconSz = 28;
-    private const double IconX0 = 12;
-    private const double Radius = 10;
-    private static readonly double H = PadY * 2 + RowH * 4;
+    private const double IconX0 = 14;
+    private const double Radius = 16;
+    private static readonly double H = PadY * 2 + RowH * 4;  // 248
 
     // ── Colors ─────────────────────────────────────────────────────────────
     private static readonly Color BgColor   = Color.FromRgb(28,  28,  30);
-    private static readonly Color RowHover  = Color.FromRgb(48,  48,  52);
-    private static readonly Color IconBg    = Color.FromRgb(58,  58,  62);
+    private static readonly Color RowHover  = Color.FromRgb(44,  44,  48);
     private static readonly Color FgPrimary = Color.FromRgb(242, 242, 247);
     private static readonly Color FgSub     = Color.FromRgb(142, 142, 147);
-    private static readonly Color SepColor  = Color.FromRgb(50,  50,  54);
+    private static readonly Color SepColor  = Color.FromRgb(40,  40,  42);
     private static readonly Color IconClr   = Color.FromRgb(210, 210, 215);
 
     // ── Menu ───────────────────────────────────────────────────────────────
@@ -241,13 +240,12 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
     {
         var (title, sub) = Menu[idx];
 
-        var container = new Grid { Height = RowH, Cursor = Cursors.Hand };
+        var container = new Grid { Height = RowH, Cursor = Cursors.Hand, Background = Brushes.Transparent };
 
         if (idx > 0)
         {
             container.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1) });
             container.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
             var sep = new Rectangle
             {
                 Fill   = new SolidColorBrush(SepColor),
@@ -261,43 +259,42 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
             container.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         }
 
+        // Hover rect: inset on sides, rounded — does NOT span full width
         var hover = new Border
         {
-            CornerRadius = new CornerRadius(8),
-            Margin       = new Thickness(6, 1, 6, 1),
+            CornerRadius = new CornerRadius(10),
+            Margin       = new Thickness(6, 2, 6, 2),
             Background   = Brushes.Transparent,
         };
         Grid.SetRow(hover, idx > 0 ? 1 : 0);
 
         var content = new DockPanel
         {
-            // 6px left puts icon at exactly IconX0=12 (6 hover margin + 6 content margin)
-            Margin            = new Thickness(6, 0, 4, 0),
+            Margin            = new Thickness(8, 0, 10, 0),
             VerticalAlignment = VerticalAlignment.Center,
             LastChildFill     = true,
         };
 
-        var iconBorder = new Border
+        // Icons have no background — they float directly on the tooltip surface
+        var iconBox = new Border
         {
             Width        = IconSz,
             Height       = IconSz,
-            CornerRadius = new CornerRadius(7),
-            Background   = new SolidColorBrush(IconBg),
-            Margin       = new Thickness(0, 0, 11, 0),
+            Background   = Brushes.Transparent,
+            Margin       = new Thickness(0, 0, 12, 0),
         };
-        DockPanel.SetDock(iconBorder, Dock.Left);
+        DockPanel.SetDock(iconBox, Dock.Left);
 
         if (idx == Menu.Length - 1 && _logo != null)
         {
             var e = new Ellipse { Width = IconSz, Height = IconSz };
             RenderOptions.SetBitmapScalingMode(e, BitmapScalingMode.HighQuality);
-            e.Fill            = new ImageBrush(_logo) { Stretch = Stretch.UniformToFill };
-            iconBorder.Child       = e;
-            iconBorder.Background  = Brushes.Transparent;
+            e.Fill   = new ImageBrush(_logo) { Stretch = Stretch.UniformToFill };
+            iconBox.Child = e;
         }
         else
         {
-            iconBorder.Child = BuildIconCanvas(idx);
+            iconBox.Child = BuildIconCanvas(idx);
         }
 
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -305,7 +302,7 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
         {
             Text       = title,
             FontFamily = new FontFamily("Segoe UI"),
-            FontSize   = 12,
+            FontSize   = 13.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = new SolidColorBrush(FgPrimary),
         });
@@ -313,11 +310,11 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
         {
             Text       = sub,
             FontFamily = new FontFamily("Segoe UI"),
-            FontSize   = 10.5,
+            FontSize   = 11.5,
             Foreground = new SolidColorBrush(FgSub),
         });
 
-        content.Children.Add(iconBorder);
+        content.Children.Add(iconBox);
         content.Children.Add(texts);
         hover.Child = content;
         container.Children.Add(hover);
