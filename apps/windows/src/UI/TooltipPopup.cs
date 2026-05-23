@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;  // Ellipse, Rectangle (separator)
 
 public sealed class TooltipPopup : System.Windows.Window, IDisposable
@@ -85,11 +86,15 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
         UpdateContent();
         PositionWindow(cursor.X + 14, cursor.Y + 14, Width, Height);
         _isVisible = true;
+        Opacity = 0;
+        BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)));
     }
 
     public void HideTooltip()
     {
         _isVisible = false;
+        BeginAnimation(OpacityProperty, null);
+        Opacity = 1;
         Hide();
         _expanded = false; _expandedVol = false;
     }
@@ -130,11 +135,18 @@ public sealed class TooltipPopup : System.Windows.Window, IDisposable
 
     private void Expand()
     {
-        _expanded = true; _expandedVol = true;
-        RefreshScale();
-        Width = W * _sx; Height = H * _sy;
-        UpdateContent();
-        PositionWindow(_cursor.X + 14, _cursor.Y + 14, Width, Height);
+        var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(120));
+        fadeOut.Completed += (_, _) =>
+        {
+            _expanded = true; _expandedVol = true;
+            RefreshScale();
+            Width = W * _sx; Height = H * _sy;
+            UpdateContent();
+            PositionWindow(_cursor.X + 14, _cursor.Y + 14, Width, Height);
+            Opacity = 0;
+            BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)));
+        };
+        BeginAnimation(OpacityProperty, fadeOut);
     }
 
     // Computes DPI scale from PresentationSource (falls back to Graphics.FromHwnd),
