@@ -11,7 +11,9 @@ public partial class App : Application
     private TrayIcon?        _tray;
     private MouseHook?       _hook;
     private SelectionReader? _reader;
-    private TooltipWindow?   _tooltip;
+    private TooltipForm?     _tooltip;
+
+    private Microsoft.UI.Dispatching.DispatcherQueue? _queue;
 
     public App()
     {
@@ -21,10 +23,14 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // Invisible WinUI 3 window — required to keep the app alive.
+        var lifecycle = new TooltipWindow();
+        lifecycle.Activate();
+
+        _queue   = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         _reader  = new SelectionReader();
         _tray    = new TrayIcon(onQuit: QuitApp);
-        _tooltip = new TooltipWindow();
-        _tooltip.Activate();
+        _tooltip = new TooltipForm();
 
         _hook = new MouseHook(onGesture: OnSelectionGesture, onAnyDown: OnAnyMouseDown);
         _hook.Install();
@@ -32,25 +38,22 @@ public partial class App : Application
 
     private void OnSelectionGesture(System.Drawing.Point cursorPos)
     {
-        _tooltip!.DispatcherQueue.TryEnqueue(
+        _queue!.TryEnqueue(
             Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal,
             async () =>
             {
                 await System.Threading.Tasks.Task.Delay(80);
                 string? text = _reader!.ReadSelectedText();
-                if (string.IsNullOrWhiteSpace(text)) { _tooltip.HideTooltip(); return; }
-                _tooltip.ShowCollapsed(text, cursorPos);
+                if (string.IsNullOrWhiteSpace(text)) { _tooltip!.HideTooltip(); return; }
+                _tooltip!.ShowCollapsed(text, cursorPos);
             });
     }
 
     private void OnAnyMouseDown(System.Drawing.Point pt)
     {
-        if (_tooltip == null || !_tooltip.IsVisible) return;
-
-        // Si el click cayó dentro del area del tooltip/button, no hacer nada —
-        // el propio XAML maneja el input. Si cayó fuera, cerrar.
+        if (_tooltip == null || !_tooltip.IsTooltipVisible) return;
         if (!_tooltip.ContainsScreenPoint(pt))
-            _tooltip.DispatcherQueue.TryEnqueue(() => _tooltip.HideTooltip());
+            _queue!.TryEnqueue(() => _tooltip.HideTooltip());
     }
 
     private void QuitApp()
@@ -58,6 +61,7 @@ public partial class App : Application
         _hook?.Uninstall();
         _tray?.Dispose();
         _reader?.Dispose();
+        _tooltip?.Dispose();
         Exit();
     }
 }
